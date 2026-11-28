@@ -477,6 +477,7 @@ function OptionsSection({
   const [newPhotoDataUrl, setNewPhotoDataUrl] = useState<string | undefined>();
   const [photoError, setPhotoError] = useState('');
   const titleRef = useRef<HTMLInputElement>(null);
+  const newCameraRef = useRef<HTMLInputElement>(null);
   const newFileRef = useRef<HTMLInputElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -500,6 +501,7 @@ function OptionsSection({
       setNewDesc('');
       setNewPhotoDataUrl(undefined);
       setPhotoError('');
+      if (newCameraRef.current) newCameraRef.current.value = '';
       if (newFileRef.current) newFileRef.current.value = '';
       invalidate();
       // Re-focus title input for next option
@@ -649,7 +651,7 @@ function OptionsSection({
                     if (e.key === 'Escape') setEditingId(null);
                   }}
                 />
-                <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
                   {(editPhotoDataUrl || (option.photoUrl && !editRemovePhoto)) && (
                     <div className="flex items-center gap-2">
                       <img
@@ -669,8 +671,19 @@ function OptionsSection({
                       </button>
                     </div>
                   )}
-                  <label className="text-xs text-indigo-600 hover:underline cursor-pointer font-medium">
-                    {editPhotoDataUrl || (option.photoUrl && !editRemovePhoto) ? 'Replace photo' : 'Add photo (optional)'}
+                  <label className="inline-flex items-center gap-1 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors">
+                    <span>📸 Take photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      aria-label="Take option photo"
+                      onChange={handleEditPhotoSelect}
+                      className="hidden"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors">
+                    <span>🖼️ {editPhotoDataUrl || (option.photoUrl && !editRemovePhoto) ? 'Replace photo' : 'Choose photo'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -769,9 +782,21 @@ function OptionsSection({
             maxLength={500}
             className={`w-full border border-gray-300 rounded-lg px-3 py-2 ${t.focusBorder} focus:outline-none text-sm`}
           />
-          <div className="flex items-center gap-3 flex-wrap pt-1">
+          <div className="flex items-center gap-2 flex-wrap pt-1">
             <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg cursor-pointer transition-colors">
-              <span>📷 {newPhotoDataUrl ? 'Change photo' : 'Add photo (optional)'}</span>
+              <span>📸 Take photo</span>
+              <input
+                ref={newCameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                aria-label="Take option photo"
+                onChange={handleNewPhotoSelect}
+                className="hidden"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg cursor-pointer transition-colors">
+              <span>🖼️ {newPhotoDataUrl ? 'Change photo' : 'Choose photo'}</span>
               <input
                 ref={newFileRef}
                 type="file"
@@ -792,6 +817,7 @@ function OptionsSection({
                   type="button"
                   onClick={() => {
                     setNewPhotoDataUrl(undefined);
+                    if (newCameraRef.current) newCameraRef.current.value = '';
                     if (newFileRef.current) newFileRef.current.value = '';
                   }}
                   className="text-xs text-red-600 hover:underline"

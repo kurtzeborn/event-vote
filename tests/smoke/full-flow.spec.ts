@@ -194,6 +194,12 @@ test('participant entries, entry photos, modal view, and self/changeable voting'
   // Live QR code is visible during setup
   await expect(vk.getByTestId('live-qr-code')).toBeVisible();
 
+  // Votekeeper sees both camera capture and photo library buttons on Manage page
+  await expect(
+    vk.locator('input[type="file"][capture="environment"][aria-label="Take option photo"]'),
+  ).toHaveCount(1);
+  await expect(vk.locator('input[type="file"][aria-label="Option photo"]')).toHaveCount(1);
+
   // Votekeeper can still add an option without a photo even when requireEntryPhoto is enabled
   await vk.getByPlaceholder('Option title').fill('House Special Cookie');
   await vk.getByRole('button', { name: 'Add' }).click();
@@ -207,6 +213,12 @@ test('participant entries, entry photos, modal view, and self/changeable voting'
 
   await p1.goto(`/join/${eventId}`);
   await expect(p1.getByRole('heading', { name: 'Add your entry' })).toBeVisible();
+
+  // Verify both camera capture and photo library file inputs are present
+  await expect(
+    p1.locator('input[type="file"][capture="environment"][aria-label="Take entry photo"]'),
+  ).toHaveCount(1);
+  await expect(p1.locator('input[type="file"][aria-label="Entry photo"]')).toHaveCount(1);
 
   // Submitting without photo fails when requireEntryPhoto is true
   await p1.getByPlaceholder(/frosted sugar cookie/i).fill('Snowflake Cookie');
@@ -258,6 +270,12 @@ test('participant entries, entry photos, modal view, and self/changeable voting'
   await p2.getByRole('button', { name: /remove entry/i }).click();
   await expect(p2.getByRole('heading', { name: 'Add your entry' })).toBeVisible();
 
+  // Participant 2 tests the "Skip — I'm just voting" bypass during setup
+  await p2.getByRole('button', { name: /skip — i'm just voting/i }).click();
+  await expect(p2.getByText(/waiting for voting to open/i)).toBeVisible();
+  await expect(p2.getByRole('heading', { name: 'Add your entry' })).toHaveCount(0);
+  await expect(p2.getByRole('button', { name: /add an entry instead/i })).toBeVisible();
+
   // ── 4. Votekeeper sees thumbnail on Manage page & opens voting ──────
   await vk.reload();
   await expect(vk.getByText('Frosted Snowflake Cookie')).toBeVisible();
@@ -270,8 +288,10 @@ test('participant entries, entry photos, modal view, and self/changeable voting'
   // Live QR code remains visible during open status
   await expect(vk.getByTestId('live-qr-code')).toBeVisible();
 
-  // ── 5. Participant 2 adds an entry while voting is open ─────────────
+  // ── 5. Participant 2 transitions cleanly into open voting with entry form collapsed, then adds an entry ──
   await p2.reload();
+  await expect(p2.getByPlaceholder(/enter your name/i)).toBeVisible();
+  await expect(p2.getByRole('heading', { name: 'Add your entry' })).toHaveCount(0);
   await p2.getByRole('button', { name: /add your entry/i }).click();
   await p2.getByPlaceholder(/frosted sugar cookie/i).fill('Gingerbread Star');
   await p2.locator('input[type="file"][aria-label="Entry photo"]').setInputFiles({
@@ -330,6 +350,13 @@ test('participant entries, entry photos, modal view, and self/changeable voting'
   await expect(vk.getByRole('button', { name: /complete event/i })).toBeVisible({ timeout: 10_000 });
   await vk.getByRole('button', { name: /complete event/i }).click();
   await expect(vk.getByText('Final Results')).toBeVisible({ timeout: 10_000 });
+
+  // Verify PDF report downloads cleanly with embedded entry photos
+  const pdfResp = await vk.request.get(`/api/events/${eventId}/results/pdf`);
+  expect(pdfResp.status()).toBe(200);
+  expect(pdfResp.headers()['content-type']).toContain('application/pdf');
+  const pdfBody = await pdfResp.body();
+  expect(pdfBody.byteLength).toBeGreaterThan(500);
 
   // Check public results page thumbnail & modal
   const publicPage = await vkContext.newPage();
