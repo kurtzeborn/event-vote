@@ -10,6 +10,7 @@ import type { EventPublicResponse, VotingOption, VoterSession } from '../types.t
 
 // --- localStorage session helpers ---
 const SESSION_KEY_PREFIX = 'evote_session_';
+const SKIP_ENTRY_KEY_PREFIX = 'evote_skip_entry_';
 
 interface LocalSession {
   voterName: string;
@@ -32,6 +33,22 @@ function saveSession(eventId: string, session: LocalSession) {
 
 function clearSession(eventId: string) {
   try { localStorage.removeItem(`${SESSION_KEY_PREFIX}${eventId}`); } catch { /* ignore */ }
+}
+
+function loadSkippedEntry(eventId: string): boolean {
+  try {
+    return localStorage.getItem(`${SKIP_ENTRY_KEY_PREFIX}${eventId}`) === '1';
+  } catch { return false; }
+}
+
+function saveSkippedEntry(eventId: string, skipped: boolean) {
+  try {
+    if (skipped) {
+      localStorage.setItem(`${SKIP_ENTRY_KEY_PREFIX}${eventId}`, '1');
+    } else {
+      localStorage.removeItem(`${SKIP_ENTRY_KEY_PREFIX}${eventId}`);
+    }
+  } catch { /* ignore */ }
 }
 
 export default function VoterPage() {
@@ -273,13 +290,17 @@ function ParticipantEntrySection({
   const requirePhoto = Boolean(event.config.requireEntryPhoto);
   const t = getTheme(event.config.theme);
 
-  const [isFormOpen, setIsFormOpen] = useState(defaultExpanded && !myOption);
+  const [hasSkipped, setHasSkipped] = useState(() => loadSkippedEntry(event.id));
+  const [isFormOpen, setIsFormOpen] = useState(
+    () => defaultExpanded && !myOption && !loadSkippedEntry(event.id),
+  );
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>();
   const [removePhoto, setRemovePhoto] = useState(false);
   const [formError, setFormError] = useState('');
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const invalidateOptions = () => {
@@ -306,6 +327,8 @@ function ParticipantEntrySection({
       setFormError('');
       setIsFormOpen(false);
       setIsEditing(false);
+      setHasSkipped(false);
+      saveSkippedEntry(event.id, false);
       invalidateOptions();
     },
     onError: (err: Error) => {
@@ -347,6 +370,9 @@ function ParticipantEntrySection({
       setRemovePhoto(false);
       setFormError('');
       setIsEditing(false);
+      if (defaultExpanded) {
+        setIsFormOpen(true);
+      }
       invalidateOptions();
       queryClient.invalidateQueries({ queryKey: ['myVotes', event.id] });
     },
@@ -422,17 +448,45 @@ function ParticipantEntrySection({
     );
   }
 
+  // If form is collapsed in setup view (voter skipped adding an entry)
+  if (!isFormOpen && !isEditing && defaultExpanded) {
+    return (
+      <div className="bg-white rounded-xl p-6 mb-4 shadow-lg text-center">
+        <div className="text-3xl mb-2 animate-pulse">⏳</div>
+        <p className="font-semibold text-gray-900">Waiting for voting to open...</p>
+        <p className="text-xs text-gray-500 mt-1">
+          This page will update automatically when voting starts.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setFormError('');
+            setHasSkipped(false);
+            saveSkippedEntry(event.id, false);
+            setIsFormOpen(true);
+          }}
+          className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-3 py-2 rounded-lg transition-colors"
+        >
+          <span>＋ Add an entry instead</span>
+        </button>
+      </div>
+    );
+  }
+
   // If form is collapsed in open voting view and no entry exists yet
   if (!isFormOpen && !isEditing && !defaultExpanded) {
     return (
-      <div className="mb-4">
+      <div className="mb-4 flex items-center justify-between bg-white/15 backdrop-blur-sm rounded-xl px-4 py-2.5">
+        <span className="text-xs text-white/90">
+          {hasSkipped ? 'Voting only (no entry submitted)' : 'Have an entry to submit? (Optional)'}
+        </span>
         <button
           type="button"
           onClick={() => {
             setFormError('');
             setIsFormOpen(true);
           }}
-          className="w-full bg-white hover:bg-gray-50 text-gray-900 font-semibold py-3 px-4 rounded-xl shadow-lg flex items-center justify-center gap-2 transition-colors"
+          className="bg-white hover:bg-gray-50 text-gray-900 text-xs font-semibold py-1.5 px-3 rounded-lg shadow-sm flex items-center gap-1 transition-colors"
         >
           <span>＋ Add your entry</span>
         </button>
@@ -516,9 +570,21 @@ function ParticipantEntrySection({
           <label className="block text-xs font-medium text-gray-700 mb-1">
             Entry Photo {requirePhoto ? '(Required *)' : '(Optional)'}
           </label>
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-lg cursor-pointer transition-colors">
-              <span>📷 {effectiveHasPhoto ? 'Change photo' : 'Upload photo'}</span>
+              <span>📸 Take photo</span>
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                aria-label="Take entry photo"
+                onChange={handlePhotoChange}
+                className="hidden"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-lg cursor-pointer transition-colors">
+              <span>🖼️ {effectiveHasPhoto ? 'Change photo' : 'Choose photo'}</span>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -541,6 +607,7 @@ function ParticipantEntrySection({
                     onClick={() => {
                       setPhotoDataUrl(undefined);
                       setRemovePhoto(true);
+                      if (cameraInputRef.current) cameraInputRef.current.value = '';
                       if (fileInputRef.current) fileInputRef.current.value = '';
                     }}
                     className="text-xs text-red-600 hover:underline"
@@ -570,6 +637,20 @@ function ParticipantEntrySection({
               ? 'Save Entry'
               : 'Submit Entry'}
         </button>
+        {!isEditing && !myOption && (
+          <button
+            type="button"
+            onClick={() => {
+              setFormError('');
+              setHasSkipped(true);
+              saveSkippedEntry(event.id, true);
+              setIsFormOpen(false);
+            }}
+            className="w-full text-center text-xs font-medium text-gray-500 hover:text-gray-700 py-1.5 transition-colors"
+          >
+            Skip — I&apos;m just voting
+          </button>
+        )}
       </form>
     </div>
   );

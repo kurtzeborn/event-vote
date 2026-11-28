@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { PDFDocument } from 'pdf-lib';
+import { buildResultsPdf, embedPhotoInPdf } from '../functions/results.js';
 
 /**
  * Tests for results ranking and reveal logic.
@@ -225,3 +227,103 @@ describe('Reveal State Transitions', () => {
     expect(6 >= 5).toBe(true);
   });
 });
+
+// 1x1 red PNG buffer
+const TINY_PNG_BUFFER = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+// Minimal valid 1x1 JPEG buffer
+const TINY_JPG_BUFFER = Buffer.from(
+  '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
+  'base64',
+);
+
+describe('PDF Results Generation with Entry Photos', () => {
+  it('embeds PNG and JPEG entry photos and generates a valid PDF', async () => {
+    const ranked = [
+      {
+        optionId: 'opt-1',
+        title: 'Frosted Snowflake Cookie',
+        description: 'With royal icing',
+        photoUrl: '/api/events/ABCD/options/opt-1/photo',
+        totalVotes: 8,
+        uniqueVoters: 4,
+        rank: 1,
+      },
+      {
+        optionId: 'opt-2',
+        title: 'Gingerbread Star',
+        photoUrl: '/api/events/ABCD/options/opt-2/photo',
+        totalVotes: 5,
+        uniqueVoters: 3,
+        rank: 2,
+      },
+      {
+        optionId: 'opt-3',
+        title: 'House Special Cookie',
+        totalVotes: 2,
+        uniqueVoters: 1,
+        rank: 3,
+      },
+    ];
+
+    const fetchedIds: string[] = [];
+    const pdfBytes = await buildResultsPdf('ABCD', 'Cookie Contest', ranked, 15, 5, async (_eventId, optionId) => {
+      fetchedIds.push(optionId);
+      if (optionId === 'opt-1') {
+        return { buffer: TINY_PNG_BUFFER, contentType: 'image/png' };
+      }
+      if (optionId === 'opt-2') {
+        return { buffer: TINY_JPG_BUFFER, contentType: 'image/jpeg' };
+      }
+      return null;
+    });
+
+    expect(fetchedIds).toEqual(['opt-1', 'opt-2']);
+    expect(pdfBytes.byteLength).toBeGreaterThan(500);
+
+    const parsedDoc = await PDFDocument.load(pdfBytes);
+    expect(parsedDoc.getPageCount()).toBe(1);
+  });
+
+  it('gracefully falls back when a photo blob is missing or corrupt', async () => {
+    const ranked = [
+      {
+        optionId: 'opt-corrupt',
+        title: 'Corrupt Photo Cookie',
+        photoUrl: '/api/events/ABCD/options/opt-corrupt/photo',
+        totalVotes: 4,
+        uniqueVoters: 2,
+        rank: 1,
+      },
+      {
+        optionId: 'opt-missing',
+        title: 'Missing Photo Cookie',
+        photoUrl: '/api/events/ABCD/options/opt-missing/photo',
+        totalVotes: 2,
+        uniqueVoters: 1,
+        rank: 2,
+      },
+    ];
+
+    const pdfBytes = await buildResultsPdf('ABCD', 'Resilient Contest', ranked, 6, 3, async (_eventId, optionId) => {
+      if (optionId === 'opt-corrupt') {
+        return { buffer: Buffer.from('not-an-image'), contentType: 'image/webp' };
+      }
+      return null;
+    });
+
+    const parsedDoc = await PDFDocument.load(pdfBytes);
+    expect(parsedDoc.getPageCount()).toBe(1);
+
+    const pdfDoc = await PDFDocument.create();
+    const badEmbed = await embedPhotoInPdf(pdfDoc, {
+      buffer: Buffer.from('invalid-bytes'),
+      contentType: 'image/png',
+    });
+    expect(badEmbed).toBeNull();
+  });
+});
+
