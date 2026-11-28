@@ -1,7 +1,7 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
 import { votingOptionsTable, votesTable } from '../storage.js';
 import { VotingOptionEntity, VoteEntity, OptionResult, ResultsResponse, RevealStatusResponse } from '../types.js';
-import { ensureTables, handleError, getEventEntity, isErrorResponse, parseEventConfig } from '../utils.js';
+import { ensureTables, handleError, getEventEntity, isErrorResponse, parseEventConfig, getOptionPhotoUrl } from '../utils.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 async function getRankedResults(eventId: string): Promise<{ ranked: OptionResult[]; totalVotes: number; totalVoters: number }> {
@@ -41,6 +41,7 @@ async function getRankedResults(eventId: string): Promise<{ ranked: OptionResult
       optionId,
       title: optEntity.title,
       description: optEntity.description,
+      photoUrl: getOptionPhotoUrl(eventId, optionId, optEntity.hasPhoto, optEntity.photoUpdatedAt),
       totalVotes: voteCounts.get(optionId) || 0,
       uniqueVoters: voterSets.get(optionId)?.size || 0,
       rank: 0,
@@ -98,6 +99,7 @@ async function getResults(request: HttpRequest, context: InvocationContext): Pro
           optionId: r.optionId,
           title: r.title,
           description: r.description,
+          photoUrl: r.photoUrl,
           totalVotes: r.totalVotes,
           uniqueVoters: r.uniqueVoters,
           rank: r.rank,
@@ -108,6 +110,7 @@ async function getResults(request: HttpRequest, context: InvocationContext): Pro
         optionId: r.optionId,
         title: r.title,
         description: r.description,
+        photoUrl: r.photoUrl,
         totalVotes: r.totalVotes,
         uniqueVoters: r.uniqueVoters,
         rank: r.rank,
@@ -343,6 +346,8 @@ async function getPublicEvent(request: HttpRequest, context: InvocationContext):
         config: {
           votesPerAttendee: config.votesPerAttendee,
           theme: config.theme,
+          allowParticipantEntries: Boolean(config.allowParticipantEntries),
+          requireEntryPhoto: Boolean(config.requireEntryPhoto),
         },
       },
     };

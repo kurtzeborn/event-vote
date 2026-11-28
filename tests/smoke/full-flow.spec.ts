@@ -64,6 +64,10 @@ test('create event → vote → reveal → complete', async ({ browser }) => {
   const eventId = vk.url().match(/\/manage\/([A-Z]{4})$/)?.[1];
   expect(eventId).toBeTruthy();
 
+  // Verify live QR code is displayed continuously on the manage page
+  await expect(vk.getByTestId('live-qr-code')).toBeVisible();
+  await expect(vk.getByText('Scan to Join')).toBeVisible();
+
   // ── 3. Add 3 voting options ─────────────────────────────────────────
   const options = ['Option Alpha', 'Option Beta', 'Option Gamma'];
   for (const title of options) {
@@ -160,3 +164,184 @@ test('create event → vote → reveal → complete', async ({ browser }) => {
   await voterContext.close();
   await vkContext.close();
 });
+
+// 1x1 red PNG buffer for testing photo upload
+const TINY_PNG_BUFFER = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('participant entries, entry photos, modal view, and self/changeable voting', async ({ browser }) => {
+  const vkContext = await browser.newContext();
+  const vk = await vkContext.newPage();
+
+  await votekeeperSignIn(vk);
+  await seedIfNeeded(vk);
+
+  // ── 1. Create event with participant entries + required photos ──────
+  await vk.getByRole('link', { name: /new event/i }).first().click();
+  await vk.waitForURL('**/create');
+
+  await vk.getByLabel(/event name/i).fill('Cookie Decoration Contest');
+  await vk.getByLabel(/allow participants to add entries/i).check();
+  await vk.getByLabel(/require photo for entries/i).check();
+  await vk.getByRole('button', { name: /create event/i }).click();
+
+  await vk.waitForURL(/\/manage\/[A-Z]{4}$/);
+  const eventId = vk.url().match(/\/manage\/([A-Z]{4})$/)?.[1];
+  expect(eventId).toBeTruthy();
+
+  // Live QR code is visible during setup
+  await expect(vk.getByTestId('live-qr-code')).toBeVisible();
+
+  // Votekeeper can still add an option without a photo even when requireEntryPhoto is enabled
+  await vk.getByPlaceholder('Option title').fill('House Special Cookie');
+  await vk.getByRole('button', { name: 'Add' }).click();
+  await expect(vk.getByText('House Special Cookie')).toBeVisible();
+
+  // ── 2. Participant 1 joins during setup & sees "Add your entry" ─────
+  const p1Context = await browser.newContext({
+    viewport: { width: 375, height: 812 },
+  });
+  const p1 = await p1Context.newPage();
+
+  await p1.goto(`/join/${eventId}`);
+  await expect(p1.getByRole('heading', { name: 'Add your entry' })).toBeVisible();
+
+  // Submitting without photo fails when requireEntryPhoto is true
+  await p1.getByPlaceholder(/frosted sugar cookie/i).fill('Snowflake Cookie');
+  await p1.getByRole('button', { name: /submit entry/i }).click();
+  await expect(p1.getByText(/a photo is required/i)).toBeVisible();
+
+  // Attach photo and submit
+  await p1.locator('input[type="file"][aria-label="Entry photo"]').setInputFiles({
+    name: 'snowflake.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG_BUFFER,
+  });
+  await p1.getByRole('button', { name: /submit entry/i }).click();
+
+  // Participant 1 now sees "Your Entry" (limited to 1 entry per device)
+  await expect(p1.getByText('Your Entry', { exact: true })).toBeVisible();
+  await expect(p1.getByRole('heading', { name: 'Add your entry' })).toHaveCount(0);
+
+  // Participant 1 edits their entry title
+  await p1.getByRole('button', { name: /edit entry/i }).click();
+  const titleInput = p1.getByPlaceholder(/frosted sugar cookie/i);
+  await titleInput.fill('Frosted Snowflake Cookie');
+  await p1.getByRole('button', { name: /save entry/i }).click();
+  await expect(p1.getByText('Frosted Snowflake Cookie').first()).toBeVisible();
+
+  // Clicking the thumbnail on the phone opens the photo modal
+  await p1.getByRole('button', { name: /view photo for frosted snowflake cookie/i }).first().click();
+  await expect(p1.getByRole('dialog')).toBeVisible();
+  await p1.getByRole('button', { name: /close photo/i }).click();
+  await expect(p1.getByRole('dialog')).toHaveCount(0);
+
+  // ── 3. Participant 2 joins, adds an entry, deletes it, and re-adds ──
+  const p2Context = await browser.newContext({
+    viewport: { width: 375, height: 812 },
+  });
+  const p2 = await p2Context.newPage();
+
+  await p2.goto(`/join/${eventId}`);
+  await p2.getByPlaceholder(/frosted sugar cookie/i).fill('Temp Cookie');
+  await p2.locator('input[type="file"][aria-label="Entry photo"]').setInputFiles({
+    name: 'temp.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG_BUFFER,
+  });
+  await p2.getByRole('button', { name: /submit entry/i }).click();
+  await expect(p2.getByText('Your Entry', { exact: true })).toBeVisible();
+
+  // Remove entry
+  await p2.getByRole('button', { name: /remove entry/i }).click();
+  await expect(p2.getByRole('heading', { name: 'Add your entry' })).toBeVisible();
+
+  // ── 4. Votekeeper sees thumbnail on Manage page & opens voting ──────
+  await vk.reload();
+  await expect(vk.getByText('Frosted Snowflake Cookie')).toBeVisible();
+  await vk.getByRole('button', { name: /view photo for frosted snowflake cookie/i }).click();
+  await expect(vk.getByRole('dialog')).toBeVisible();
+  await vk.getByRole('button', { name: /close photo/i }).click();
+
+  await vk.getByRole('button', { name: /open voting/i }).click();
+  await expect(vk.getByText(/open/i).first()).toBeVisible();
+  // Live QR code remains visible during open status
+  await expect(vk.getByTestId('live-qr-code')).toBeVisible();
+
+  // ── 5. Participant 2 adds an entry while voting is open ─────────────
+  await p2.reload();
+  await p2.getByRole('button', { name: /add your entry/i }).click();
+  await p2.getByPlaceholder(/frosted sugar cookie/i).fill('Gingerbread Star');
+  await p2.locator('input[type="file"][aria-label="Entry photo"]').setInputFiles({
+    name: 'star.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG_BUFFER,
+  });
+  await p2.getByRole('button', { name: /submit entry/i }).click();
+  await expect(p2.getByText('Your Entry', { exact: true })).toBeVisible();
+
+  // ── 6. Participant 1 votes for their own entry & changes votes ──────
+  await p1.reload();
+  await p1.getByPlaceholder(/enter your name/i).fill('Baker One');
+  await p1.getByRole('button', { name: /join/i }).click();
+
+  const p1OptionPlus = (name: string) =>
+    p1.getByRole('heading', { name }).locator('..').locator('..').getByRole('button', { name: '+' });
+
+  // Vote for own entry first
+  await p1OptionPlus('Frosted Snowflake Cookie').click();
+  await expect(p1.getByText('✓ Saved')).toBeVisible({ timeout: 10_000 });
+
+  // Reset votes and reallocate (2 on own entry, 1 on Gingerbread Star)
+  await p1.getByRole('button', { name: /reset all votes/i }).click();
+  await expect(p1.getByText('✓ Saved')).toBeVisible({ timeout: 10_000 });
+
+  await p1OptionPlus('Frosted Snowflake Cookie').click();
+  await p1OptionPlus('Frosted Snowflake Cookie').click();
+  await p1OptionPlus('Gingerbread Star').click();
+  await expect(p1.getByText('All votes allocated!')).toBeVisible();
+  await expect(p1.getByText('✓ Saved')).toBeVisible({ timeout: 10_000 });
+
+  // ── 7. Close voting, reveal, complete, and check results photos ─────
+  vk.on('dialog', (d) => d.accept());
+  await vk.getByRole('button', { name: /close voting/i }).click();
+  await expect(vk.getByText(/closed/i).first()).toBeVisible({ timeout: 10_000 });
+  // Live QR code remains visible during closed status
+  await expect(vk.getByTestId('live-qr-code')).toBeVisible();
+
+  await vk.getByRole('button', { name: /reveal results/i }).click();
+  await expect(vk.locator('.bg-gray-900')).toBeVisible({ timeout: 10_000 });
+
+  for (let i = 0; i < 2; i++) {
+    const revealNext = vk.getByRole('button', { name: /reveal next/i });
+    await expect(revealNext).toBeVisible({ timeout: 10_000 });
+    await revealNext.click();
+    await vk.waitForTimeout(500);
+  }
+
+  // Verify thumbnail in RevealView opens modal
+  await vk.getByRole('button', { name: /view photo for frosted snowflake cookie/i }).click();
+  await expect(vk.getByRole('dialog')).toBeVisible();
+  await vk.getByRole('button', { name: /close photo/i }).click();
+  await expect(vk.getByRole('dialog')).toHaveCount(0);
+
+  await expect(vk.getByRole('button', { name: /complete event/i })).toBeVisible({ timeout: 10_000 });
+  await vk.getByRole('button', { name: /complete event/i }).click();
+  await expect(vk.getByText('Final Results')).toBeVisible({ timeout: 10_000 });
+
+  // Check public results page thumbnail & modal
+  const publicPage = await vkContext.newPage();
+  await publicPage.goto(`/results/${eventId}`);
+  await expect(publicPage.getByRole('heading', { name: 'Frosted Snowflake Cookie' }).first()).toBeVisible({ timeout: 10_000 });
+  await publicPage.getByRole('button', { name: /view photo for frosted snowflake cookie/i }).click();
+  await expect(publicPage.getByRole('dialog')).toBeVisible();
+  await publicPage.getByRole('button', { name: /close photo/i }).click();
+  await expect(publicPage.getByRole('dialog')).toHaveCount(0);
+
+  await p1Context.close();
+  await p2Context.close();
+  await vkContext.close();
+});
+

@@ -53,8 +53,9 @@ module storageAccount 'br/public:avm/res/storage/storage-account:0.19.0' = {
       defaultAction: 'Allow'
     }
 
-    // Tables are created by the Functions app on first access
+    // Tables and blobs are created by the Functions app on first access
     tableServices: {}
+    blobServices: {}
   }
 }
 

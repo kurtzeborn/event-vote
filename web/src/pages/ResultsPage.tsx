@@ -6,11 +6,13 @@ import { api } from '../api.ts';
 import type { ResultsResponse, OptionResult } from '../types.ts';
 import { MEDAL, MEDAL_COLORS, getRankBarColor, getRankChartColor } from '../constants.ts';
 import WinnerBanner from '../components/WinnerBanner.tsx';
+import PhotoModal, { EntryThumbnail, type SelectedPhoto } from '../components/PhotoModal.tsx';
 import { getTheme } from '../themes.ts';
 
 export default function ResultsPage() {
   const { eventId } = useParams<{ eventId: string }>();
   const [prevCount, setPrevCount] = useState(0);
+  const [selectedPhoto, setSelectedPhoto] = useState<SelectedPhoto | null>(null);
 
   const {
     data: results,
@@ -99,6 +101,7 @@ export default function ResultsPage() {
               maxVotes={maxVotes}
               isWinner={result.rank === 1 && isComplete}
               isNew={isRevealing && index === 0 && results.revealedCount > prevCount - 1}
+              onSelectPhoto={setSelectedPhoto}
             />
           ))}
         </div>
@@ -128,6 +131,7 @@ export default function ResultsPage() {
           </>
         )}
       </div>
+      <PhotoModal photo={selectedPhoto} onClose={() => setSelectedPhoto(null)} />
     </div>
   );
 }
@@ -138,11 +142,13 @@ function ResultCard({
   maxVotes,
   isWinner,
   isNew,
+  onSelectPhoto,
 }: {
   result: OptionResult;
   maxVotes: number;
   isWinner: boolean;
   isNew: boolean;
+  onSelectPhoto: (photo: SelectedPhoto) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!isNew);
@@ -178,6 +184,13 @@ function ResultCard({
           ) : (
             <span className="text-2xl font-bold text-white/40">#{result.rank}</span>
           )}
+          <EntryThumbnail
+            photoUrl={result.photoUrl}
+            title={result.title}
+            description={result.description}
+            onSelect={onSelectPhoto}
+            size="md"
+          />
           <div>
             <h3 className={`font-semibold ${isWinner ? 'text-yellow-300 text-lg' : 'text-white'}`}>
               {result.title}

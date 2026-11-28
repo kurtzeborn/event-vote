@@ -3,10 +3,12 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../contexts/AuthContext.tsx';
-import { api } from '../api.ts';
-import type { VoteEvent } from '../types.ts';
+import { api, ApiError } from '../api.ts';
+import type { VoteEvent, VotingOption } from '../types.ts';
 import { MEDAL, STATUS_LABELS, getRankBarColor } from '../constants.ts';
 import WinnerBanner from '../components/WinnerBanner.tsx';
+import PhotoModal, { EntryThumbnail, type SelectedPhoto } from '../components/PhotoModal.tsx';
+import { processImageFile } from '../utils/image.ts';
 import { getTheme } from '../themes.ts';
 
 export default function ManageEventPage() {
@@ -14,8 +16,8 @@ export default function ManageEventPage() {
   const { isVotekeeper, isLoading: authLoading, login } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [showQR, setShowQR] = useState(false);
   const [showPerOption, setShowPerOption] = useState(false);
+  const [selectedPhoto, setSelectedPhoto] = useState<SelectedPhoto | null>(null);
 
   const {
     data: event,
@@ -40,6 +42,11 @@ export default function ManageEventPage() {
   const openMutation = useMutation({ mutationFn: () => api.openVoting(eventId!), onSuccess: invalidate });
   const closeMutation = useMutation({ mutationFn: () => api.closeVoting(eventId!), onSuccess: invalidate });
   const revealMutation = useMutation({ mutationFn: () => api.reveal(eventId!), onSuccess: invalidate });
+  const updateConfigMutation = useMutation({
+    mutationFn: (configPatch: Partial<VoteEvent['config']>) =>
+      api.updateEvent(eventId!, { config: configPatch }),
+    onSuccess: invalidate,
+  });
 
   if (authLoading) {
     return (
@@ -80,21 +87,28 @@ export default function ManageEventPage() {
   // Show projector-friendly reveal view for revealing/complete statuses
   if (event.status === 'revealing' || event.status === 'complete') {
     return (
-      <RevealView
-        event={event}
-        queryClient={queryClient}
-        navigate={navigate}
-        voterUrl={voterUrl}
-        resultsUrl={resultsUrl}
-      />
+      <>
+        <RevealView
+          event={event}
+          queryClient={queryClient}
+          navigate={navigate}
+          voterUrl={voterUrl}
+          resultsUrl={resultsUrl}
+          onSelectPhoto={setSelectedPhoto}
+        />
+        <PhotoModal photo={selectedPhoto} onClose={() => setSelectedPhoto(null)} />
+      </>
     );
   }
+
+  const canOpenVoting =
+    Boolean(event.config.allowParticipantEntries) || (event.options?.length ?? 0) > 0;
 
   return (
     <div className={`min-h-screen ${t.pageBg}`}>
       {/* Header */}
       <header className={`${t.headerBg} shadow-sm sticky top-0 z-30`}>
-        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Link to="/dashboard" className="text-white/70 hover:text-white">
               ← Back
@@ -102,25 +116,16 @@ export default function ManageEventPage() {
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-white text-center flex-1 mx-4 truncate">{event.name}</h1>
           <div className="flex flex-col items-end gap-1">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-mono text-white/70">{event.id}</span>
-              <button
-                onClick={() => setShowQR(true)}
-                className="p-1 bg-white/20 hover:bg-white/30 text-white rounded transition-colors"
-                title="Show QR Code"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2" width="8" height="8" rx="1" /><rect x="14" y="2" width="8" height="8" rx="1" /><rect x="2" y="14" width="8" height="8" rx="1" /><rect x="14" y="14" width="4" height="4" /><line x1="22" y1="14" x2="22" y2="14.01" /><line x1="22" y1="22" x2="22" y2="22.01" /><line x1="18" y1="22" x2="18" y2="22.01" /><line x1="22" y1="18" x2="22" y2="18.01" /></svg>
-              </button>
-            </div>
+            <span className="text-sm font-mono text-white/70">{event.id}</span>
             <StatusBadge status={event.status} small />
           </div>
         </div>
         {/* Action bar */}
-        <div className="max-w-4xl mx-auto px-4 pb-3 flex items-center justify-center gap-3">
+        <div className="max-w-5xl mx-auto px-4 pb-3 flex items-center justify-center gap-3">
             {event.status === 'setup' && (
               <button
                 onClick={() => openMutation.mutate()}
-                disabled={openMutation.isPending || (event.options?.length ?? 0) === 0}
+                disabled={openMutation.isPending || !canOpenVoting}
                 className="bg-white text-green-700 px-4 py-2 rounded-lg hover:bg-white/90 disabled:opacity-50 font-medium text-sm transition-colors"
               >
                 {openMutation.isPending ? 'Opening...' : '▶ Open Voting'}
@@ -152,7 +157,7 @@ export default function ManageEventPage() {
         {/* Live Stats (inside header so it sticks) */}
         {voteCounts.data && (
           <div className="bg-white/15 border-t border-white/20">
-            <div className="max-w-4xl mx-auto px-4 py-2 flex items-center gap-6">
+            <div className="max-w-5xl mx-auto px-4 py-2 flex items-center gap-6">
               <div className="flex items-center gap-6">
                 <div className="flex items-center gap-1.5">
                   <span className="text-2xl font-bold text-white">{voteCounts.data.totalVoters}</span>
@@ -173,7 +178,7 @@ export default function ManageEventPage() {
               )}
             </div>
             {showPerOption && voteCounts.data.perOption && event.options && (
-              <div className="max-w-4xl mx-auto px-4 pb-2 space-y-1">
+              <div className="max-w-5xl mx-auto px-4 pb-2 space-y-1">
                 {event.options.map((opt) => (
                   <div key={opt.id} className="flex items-center justify-between text-sm">
                     <span className="text-white/80">{opt.title}</span>
@@ -186,35 +191,83 @@ export default function ManageEventPage() {
         )}
       </header>
 
-      {/* QR Code Modal */}
-      {showQR && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setShowQR(false)}>
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full text-center" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-xl font-bold text-gray-800 mb-2">Scan to Vote</h2>
-            <p className="text-gray-600 text-sm mb-4">
-              Event Code: <span className="font-mono font-bold text-lg">{event.id}</span>
+      <main className="max-w-5xl mx-auto px-4 py-8 grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
+        {/* Left column: Continuous Live QR Code + Event Settings */}
+        <div className="space-y-6 md:col-span-1">
+          <section
+            aria-label="Live QR Code"
+            className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 text-center"
+          >
+            <h2 className="text-lg font-bold text-gray-800 mb-1">Scan to Join</h2>
+            <p className="text-gray-600 text-sm mb-3">
+              Event Code: <span className="font-mono font-bold text-lg text-gray-900">{event.id}</span>
             </p>
-            <div className="bg-white p-4 rounded-lg inline-block">
-              <QRCodeSVG value={voterUrl} size={200} level="M" includeMargin />
+            <div className="bg-white p-3 rounded-lg inline-block border border-gray-100" data-testid="live-qr-code">
+              <QRCodeSVG value={voterUrl} size={180} level="M" includeMargin />
             </div>
-            <p className="text-gray-500 text-xs mt-4 break-all">{voterUrl}</p>
-            <div className="mt-3 space-y-1 text-xs text-gray-400">
-              <p>Results: <a href={resultsUrl} className={`${t.accentText.split(' ')[0]} hover:underline`}>{resultsUrl}</a></p>
+            <p className="text-gray-500 text-xs mt-3 break-all">
+              <a href={voterUrl} className={`${t.accentText.split(' ')[0]} hover:underline`}>
+                {voterUrl}
+              </a>
+            </p>
+            <div className="mt-2 text-xs text-gray-400">
+              <p>
+                Results:{' '}
+                <a href={resultsUrl} className={`${t.accentText.split(' ')[0]} hover:underline break-all`}>
+                  {resultsUrl}
+                </a>
+              </p>
             </div>
-            <button
-              onClick={() => setShowQR(false)}
-              className="mt-4 px-6 py-2 bg-gray-200 hover:bg-gray-300 rounded-lg text-gray-700 font-medium transition-colors"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
+          </section>
 
-      <main className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-        {/* Options */}
-        <OptionsSection event={event} queryClient={queryClient} />
+          {event.status === 'setup' && (
+            <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-gray-900">Entry Settings</h2>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(event.config.allowParticipantEntries)}
+                  disabled={updateConfigMutation.isPending}
+                  onChange={(e) =>
+                    updateConfigMutation.mutate({ allowParticipantEntries: e.target.checked })
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span className="text-xs text-gray-700">
+                  <strong className="block font-medium text-gray-900">Allow participants to add entries</strong>
+                  Attendees can add and edit their own entry from their phone.
+                </span>
+              </label>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(event.config.requireEntryPhoto)}
+                  disabled={updateConfigMutation.isPending}
+                  onChange={(e) =>
+                    updateConfigMutation.mutate({ requireEntryPhoto: e.target.checked })
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span className="text-xs text-gray-700">
+                  <strong className="block font-medium text-gray-900">Require photo for entries</strong>
+                  Phone submissions must include a photo.
+                </span>
+              </label>
+            </section>
+          )}
+        </div>
+
+        {/* Right column: Options */}
+        <div className="md:col-span-2">
+          <OptionsSection
+            event={event}
+            queryClient={queryClient}
+            onSelectPhoto={setSelectedPhoto}
+          />
+        </div>
       </main>
+
+      <PhotoModal photo={selectedPhoto} onClose={() => setSelectedPhoto(null)} />
     </div>
   );
 }
@@ -227,12 +280,14 @@ function RevealView({
   navigate,
   voterUrl,
   resultsUrl,
+  onSelectPhoto,
 }: {
   event: VoteEvent;
   queryClient: ReturnType<typeof useQueryClient>;
   navigate: ReturnType<typeof useNavigate>;
   voterUrl: string;
   resultsUrl: string;
+  onSelectPhoto: (photo: SelectedPhoto) => void;
 }) {
   const [prevRevealed, setPrevRevealed] = useState(event.revealedCount ?? 0);
   const invalidate = () => {
@@ -354,6 +409,13 @@ function RevealView({
                   ) : (
                     <span className="text-3xl font-bold text-white/30">#{result.rank}</span>
                   )}
+                  <EntryThumbnail
+                    photoUrl={result.photoUrl}
+                    title={result.title}
+                    description={result.description}
+                    onSelect={onSelectPhoto}
+                    size="lg"
+                  />
                   <div>
                     <h3 className={`font-bold text-xl ${isWinner ? 'text-yellow-300' : 'text-white'}`}>
                       {result.title}
@@ -404,16 +466,23 @@ function StatusBadge({ status, small }: { status: string; small?: boolean }) {
 function OptionsSection({
   event,
   queryClient,
+  onSelectPhoto,
 }: {
   event: VoteEvent;
   queryClient: ReturnType<typeof useQueryClient>;
+  onSelectPhoto: (photo: SelectedPhoto) => void;
 }) {
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newPhotoDataUrl, setNewPhotoDataUrl] = useState<string | undefined>();
+  const [photoError, setPhotoError] = useState('');
   const titleRef = useRef<HTMLInputElement>(null);
+  const newFileRef = useRef<HTMLInputElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [editPhotoDataUrl, setEditPhotoDataUrl] = useState<string | undefined>();
+  const [editRemovePhoto, setEditRemovePhoto] = useState(false);
 
   const canEdit = event.status === 'setup' || event.status === 'open';
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['event', event.id] });
@@ -424,21 +493,35 @@ function OptionsSection({
       api.addOption(event.id, {
         title: newTitle.trim(),
         description: newDesc.trim() || undefined,
+        photoDataUrl: newPhotoDataUrl,
       }),
     onSuccess: () => {
       setNewTitle('');
       setNewDesc('');
+      setNewPhotoDataUrl(undefined);
+      setPhotoError('');
+      if (newFileRef.current) newFileRef.current.value = '';
       invalidate();
       // Re-focus title input for next option
       setTimeout(() => titleRef.current?.focus(), 0);
     },
+    onError: (err: Error) => {
+      setPhotoError(err instanceof ApiError ? err.message : 'Failed to add option');
+    },
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ optionId, data }: { optionId: string; data: { title?: string; description?: string } }) =>
-      api.updateOption(event.id, optionId, data),
+    mutationFn: ({
+      optionId,
+      data,
+    }: {
+      optionId: string;
+      data: { title?: string; description?: string; photoDataUrl?: string; removePhoto?: boolean };
+    }) => api.updateOption(event.id, optionId, data),
     onSuccess: () => {
       setEditingId(null);
+      setEditPhotoDataUrl(undefined);
+      setEditRemovePhoto(false);
       invalidate();
     },
   });
@@ -463,18 +546,49 @@ function OptionsSection({
     reorderMutation.mutate(ids);
   };
 
-  const startEdit = (option: { id: string; title: string; description?: string }) => {
+  const startEdit = (option: VotingOption) => {
     setEditingId(option.id);
     setEditTitle(option.title);
     setEditDesc(option.description ?? '');
+    setEditPhotoDataUrl(undefined);
+    setEditRemovePhoto(false);
   };
 
   const saveEdit = (optionId: string) => {
     if (!editTitle.trim()) return;
     updateMutation.mutate({
       optionId,
-      data: { title: editTitle.trim(), description: editDesc.trim() || undefined },
+      data: {
+        title: editTitle.trim(),
+        description: editDesc.trim() || undefined,
+        photoDataUrl: editPhotoDataUrl,
+        removePhoto: editRemovePhoto || undefined,
+      },
     });
+  };
+
+  const handleNewPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setPhotoError('');
+      const dataUrl = await processImageFile(file);
+      setNewPhotoDataUrl(dataUrl);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Failed to process photo');
+    }
+  };
+
+  const handleEditPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await processImageFile(file);
+      setEditPhotoDataUrl(dataUrl);
+      setEditRemovePhoto(false);
+    } catch {
+      // ignore invalid file
+    }
   };
 
   return (
@@ -488,7 +602,7 @@ function OptionsSection({
         {options.map((option, index) => (
           <div
             key={option.id}
-            className="flex items-center gap-2 bg-gray-50 rounded-lg px-4 py-3"
+            className="flex items-center gap-3 bg-gray-50 rounded-lg px-4 py-3"
           >
             {/* Reorder buttons */}
             {canEdit && options.length > 1 && (
@@ -510,7 +624,7 @@ function OptionsSection({
 
             {editingId === option.id ? (
               /* Inline edit form */
-              <div className="flex-1 space-y-1">
+              <div className="flex-1 space-y-2">
                 <input
                   type="text"
                   value={editTitle}
@@ -535,6 +649,36 @@ function OptionsSection({
                     if (e.key === 'Escape') setEditingId(null);
                   }}
                 />
+                <div className="flex items-center gap-3 flex-wrap">
+                  {(editPhotoDataUrl || (option.photoUrl && !editRemovePhoto)) && (
+                    <div className="flex items-center gap-2">
+                      <img
+                        src={editPhotoDataUrl || option.photoUrl}
+                        alt={editTitle || option.title}
+                        className="w-12 h-12 rounded-lg object-cover border border-gray-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditPhotoDataUrl(undefined);
+                          setEditRemovePhoto(true);
+                        }}
+                        className="text-xs text-red-600 hover:underline"
+                      >
+                        Remove photo
+                      </button>
+                    </div>
+                  )}
+                  <label className="text-xs text-indigo-600 hover:underline cursor-pointer font-medium">
+                    {editPhotoDataUrl || (option.photoUrl && !editRemovePhoto) ? 'Replace photo' : 'Add photo (optional)'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleEditPhotoSelect}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
                 <div className="flex gap-2">
                   <button
                     onClick={() => saveEdit(option.id)}
@@ -550,7 +694,14 @@ function OptionsSection({
             ) : (
               /* Display mode */
               <>
-                <div className="flex-1">
+                <EntryThumbnail
+                  photoUrl={option.photoUrl}
+                  title={option.title}
+                  description={option.description}
+                  onSelect={onSelectPhoto}
+                  size="sm"
+                />
+                <div className="flex-1 min-w-0">
                   <span className="text-gray-400 text-sm mr-2">{index + 1}.</span>
                   <span className="font-medium text-gray-900">{option.title}</span>
                   {option.description && (
@@ -584,7 +735,11 @@ function OptionsSection({
           </div>
         ))}
         {options.length === 0 && (
-          <p className="text-gray-400 text-sm py-2">No options yet. Add your first option below.</p>
+          <p className="text-gray-400 text-sm py-2">
+            {event.config.allowParticipantEntries
+              ? 'No options yet. Add an option below or let participants submit entries from their phones.'
+              : 'No options yet. Add your first option below.'}
+          </p>
         )}
       </div>
 
@@ -614,12 +769,47 @@ function OptionsSection({
             maxLength={500}
             className={`w-full border border-gray-300 rounded-lg px-3 py-2 ${t.focusBorder} focus:outline-none text-sm`}
           />
+          <div className="flex items-center gap-3 flex-wrap pt-1">
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg cursor-pointer transition-colors">
+              <span>📷 {newPhotoDataUrl ? 'Change photo' : 'Add photo (optional)'}</span>
+              <input
+                ref={newFileRef}
+                type="file"
+                accept="image/*"
+                aria-label="Option photo"
+                onChange={handleNewPhotoSelect}
+                className="hidden"
+              />
+            </label>
+            {newPhotoDataUrl && (
+              <div className="flex items-center gap-2">
+                <img
+                  src={newPhotoDataUrl}
+                  alt="Preview"
+                  className="w-10 h-10 rounded-lg object-cover border border-gray-200"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewPhotoDataUrl(undefined);
+                    if (newFileRef.current) newFileRef.current.value = '';
+                  }}
+                  className="text-xs text-red-600 hover:underline"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+          {photoError && (
+            <p className="text-xs text-red-600">{photoError}</p>
+          )}
           <button
             type="submit"
             disabled={!newTitle.trim() || addMutation.isPending}
             className={`${t.buttonPrimary} text-white px-4 py-2 rounded-lg disabled:opacity-50 text-sm font-medium transition-colors`}
           >
-            Add
+            {addMutation.isPending ? 'Adding...' : 'Add'}
           </button>
         </form>
       )}
