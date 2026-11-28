@@ -20,7 +20,7 @@ Live audience voting for events. Attendees scan a QR code or enter a 4-letter ev
 | Layer | Technology |
 |-------|-----------|
 | **Frontend** | React 19 + Vite 7 + Tailwind CSS v4 + React Router v7 + TanStack Query v5 |
-| **Backend** | Azure Functions v4 (Node.js 20 / TypeScript) |
+| **Backend** | Azure Functions v4 (Node.js 22 / TypeScript) |
 | **Storage** | Azure Table Storage (4 tables) |
 | **Hosting** | Azure Static Web Apps (Free) + Azure Functions (Consumption) |
 | **Charts** | Recharts v2.15 (results page) + pdf-lib (server-side PDF) |

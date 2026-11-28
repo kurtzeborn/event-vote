@@ -4,7 +4,7 @@
   "description": "Azure Functions API for Event Vote",
   "main": "dist/src/functions/*.js",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "scripts": {
     "build": "tsc",
@@ -16,15 +16,15 @@
   },
   "dependencies": {
     "@azure/data-tables": "^13.3.2",
-    "@azure/functions": "^4.11.2",
+    "@azure/functions": "^4.17.1",
     "pdf-lib": "^1.17.1",
-    "uuid": "^13.0.0"
+    "uuid": "^13.0.2"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^22.20.7",
     "@types/uuid": "^10.0.0",
     "azure-functions-core-tools": "^4.x",
-    "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

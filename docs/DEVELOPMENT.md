@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js 20+** — [Download](https://nodejs.org/)
+- **Node.js 22+** — [Download](https://nodejs.org/)
 - **WSL with Ubuntu 22.04** (Windows) — `wsl --install -d Ubuntu-22.04`
 - **Azure Functions Core Tools v4** — installed as dev dependency, or install globally
 - **Azurite** (Azure Storage Emulator) — `npm install -g azurite` or use via WSL

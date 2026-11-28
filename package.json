@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Live audience voting for events",
   "devDependencies": {
-    "@playwright/test": "^1.58.2"
+    "@playwright/test": "^1.65.1"
   },
   "scripts": {
     "test:smoke": "playwright test"
