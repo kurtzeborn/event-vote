@@ -82,15 +82,24 @@ export const api = {
   completeEvent: (eventId: string) =>
     request<import('./types.ts').VoteEvent>(`/events/${eventId}/complete`, { method: 'POST' }),
 
-  // Options (votekeeper)
-  listOptions: (eventId: string) =>
-    request<import('./types.ts').VotingOption[]>(`/events/${eventId}/options`),
-  addOption: (eventId: string, data: { title: string; description?: string }) =>
+  // Options (votekeeper & public list)
+  listOptions: (eventId: string, deviceFingerprint?: string) =>
+    request<import('./types.ts').VotingOption[]>(
+      `/events/${eventId}/options`,
+      deviceFingerprint
+        ? { headers: { 'Content-Type': 'application/json', 'x-device-fingerprint': deviceFingerprint } }
+        : undefined,
+    ),
+  addOption: (eventId: string, data: { title: string; description?: string; photoDataUrl?: string }) =>
     request<import('./types.ts').VotingOption>(`/events/${eventId}/options`, {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  updateOption: (eventId: string, optionId: string, data: { title?: string; description?: string; order?: number }) =>
+  updateOption: (
+    eventId: string,
+    optionId: string,
+    data: { title?: string; description?: string; order?: number; photoDataUrl?: string; removePhoto?: boolean },
+  ) =>
     request<import('./types.ts').VotingOption>(`/events/${eventId}/options/${optionId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
@@ -101,6 +110,43 @@ export const api = {
     request<{ success: boolean }>(`/events/${eventId}/options/reorder`, {
       method: 'PATCH',
       body: JSON.stringify({ optionIds }),
+    }),
+
+  // Participant options (phone)
+  addParticipantOption: (
+    eventId: string,
+    data: { title: string; description?: string; photoDataUrl?: string },
+    deviceFingerprint: string,
+  ) =>
+    request<import('./types.ts').VotingOption>(`/events/${eventId}/options`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-fingerprint': deviceFingerprint,
+      },
+    }),
+  updateParticipantOption: (
+    eventId: string,
+    optionId: string,
+    data: { title?: string; description?: string; photoDataUrl?: string; removePhoto?: boolean },
+    deviceFingerprint: string,
+  ) =>
+    request<import('./types.ts').VotingOption>(`/events/${eventId}/options/${optionId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-fingerprint': deviceFingerprint,
+      },
+    }),
+  deleteParticipantOption: (eventId: string, optionId: string, deviceFingerprint: string) =>
+    request<void>(`/events/${eventId}/options/${optionId}`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-fingerprint': deviceFingerprint,
+      },
     }),
 
   // Voting (public)

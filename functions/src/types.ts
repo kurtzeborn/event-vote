@@ -22,6 +22,8 @@ export type EventStatus = 'setup' | 'open' | 'closed' | 'revealing' | 'complete'
 export interface EventConfig {
   votesPerAttendee: number;     // Default 3, configurable 1-10
   theme?: string;               // Color theme ID (default: 'indigo')
+  allowParticipantEntries?: boolean; // Default false
+  requireEntryPhoto?: boolean;  // Default false
 }
 
 export interface VoteEvent {
@@ -44,6 +46,8 @@ export interface VotingOption {
   description?: string;
   order: number;
   createdAt: string;
+  photoUrl?: string;
+  isOwner?: boolean;
 }
 
 export interface Votekeeper {
@@ -76,6 +80,12 @@ export interface VotingOptionEntity {
   description?: string;
   order: number;
   createdAt: string;
+  hasPhoto?: boolean;
+  photoContentType?: string;
+  photoUpdatedAt?: string;
+  ownerId?: string;
+  ownerDeviceFingerprint?: string;
+  ownerSessionId?: string;
 }
 
 export interface VoteEntity {
@@ -109,12 +119,15 @@ export interface CreateEventRequest {
 export interface CreateOptionRequest {
   title: string;
   description?: string;
+  photoDataUrl?: string;
 }
 
 export interface UpdateOptionRequest {
   title?: string;
   description?: string;
   order?: number;
+  photoDataUrl?: string;
+  removePhoto?: boolean;
 }
 
 export interface SubmitVotesRequest {
@@ -126,6 +139,7 @@ export interface OptionResult {
   optionId: string;
   title: string;
   description?: string;
+  photoUrl?: string;
   totalVotes: number;
   uniqueVoters: number;
   rank: number;

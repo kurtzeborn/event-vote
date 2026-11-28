@@ -1,9 +1,9 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
 import { requireVotekeeper } from '../auth.js';
-import { eventsTable, votingOptionsTable, votesTable } from '../storage.js';
+import { eventsTable, votingOptionsTable, votesTable, deleteEventPhotos } from '../storage.js';
 import { generateEventCode } from '../services/codeGenerator.js';
 import { CreateEventRequest, EventEntity, VoteEvent, EventConfig, VotingOptionEntity, VotingOption, VoteEntity } from '../types.js';
-import { ensureTables, handleError, entityToEvent, entityToOption, getOwnedEventEntity, isErrorResponse } from '../utils.js';
+import { ensureTables, handleError, entityToEvent, entityToOption, getOwnedEventEntity, isErrorResponse, parseEventConfig } from '../utils.js';
 
 // POST /api/events - Create new event
 async function createEvent(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
@@ -26,6 +26,8 @@ async function createEvent(request: HttpRequest, context: InvocationContext): Pr
     const config: EventConfig = {
       votesPerAttendee: body.config?.votesPerAttendee ?? 3,
       theme: body.config?.theme ?? 'indigo',
+      allowParticipantEntries: Boolean(body.config?.allowParticipantEntries),
+      requireEntryPhoto: Boolean(body.config?.requireEntryPhoto),
     };
 
     // Validate config
@@ -144,6 +146,12 @@ async function updateEvent(request: HttpRequest, context: InvocationContext): Pr
       if (body.config.theme !== undefined) {
         currentConfig.theme = body.config.theme;
       }
+      if (body.config.allowParticipantEntries !== undefined) {
+        currentConfig.allowParticipantEntries = Boolean(body.config.allowParticipantEntries);
+      }
+      if (body.config.requireEntryPhoto !== undefined) {
+        currentConfig.requireEntryPhoto = Boolean(body.config.requireEntryPhoto);
+      }
       entity.config = JSON.stringify(currentConfig);
     }
 
@@ -181,6 +189,9 @@ async function deleteEvent(request: HttpRequest, context: InvocationContext): Pr
       await votesTable.deleteEntity(vote.partitionKey, vote.rowKey);
     }
 
+    // Delete all associated entry photos
+    await deleteEventPhotos(eventId);
+
     // Delete the event
     await eventsTable.deleteEntity('event', eventId);
 
@@ -205,17 +216,21 @@ async function openVoting(request: HttpRequest, context: InvocationContext): Pro
       return { status: 400, jsonBody: { error: 'Can only open voting from setup status' } };
     }
 
-    // Ensure at least one option exists
-    const options = votingOptionsTable.listEntities<VotingOptionEntity>({
-      queryOptions: { filter: `PartitionKey eq '${eventId}'` },
-    });
-    let optionCount = 0;
-    for await (const _ of options) {
-      optionCount++;
-      break; // Just need to know there's at least one
-    }
-    if (optionCount === 0) {
-      return { status: 400, jsonBody: { error: 'Add at least one voting option before opening voting' } };
+    const config = parseEventConfig(entity);
+
+    // Ensure at least one option exists unless participant entries are allowed
+    if (!config.allowParticipantEntries) {
+      const options = votingOptionsTable.listEntities<VotingOptionEntity>({
+        queryOptions: { filter: `PartitionKey eq '${eventId}'` },
+      });
+      let optionCount = 0;
+      for await (const _ of options) {
+        optionCount++;
+        break; // Just need to know there's at least one
+      }
+      if (optionCount === 0) {
+        return { status: 400, jsonBody: { error: 'Add at least one voting option before opening voting' } };
+      }
     }
 
     entity.status = 'open';

@@ -13,13 +13,20 @@ export default function CreateEventPage() {
   const [name, setName] = useState('');
   const [votesPerAttendee, setVotesPerAttendee] = useState(3);
   const [theme, setTheme] = useState(DEFAULT_THEME);
+  const [allowParticipantEntries, setAllowParticipantEntries] = useState(false);
+  const [requireEntryPhoto, setRequireEntryPhoto] = useState(false);
   const [error, setError] = useState('');
 
   const createMutation = useMutation({
     mutationFn: () =>
       api.createEvent({
         name: name.trim(),
-        config: { votesPerAttendee, theme },
+        config: {
+          votesPerAttendee,
+          theme,
+          allowParticipantEntries,
+          requireEntryPhoto,
+        },
       }),
     onSuccess: (event) => {
       navigate(`/manage/${event.id}`);
@@ -120,6 +127,43 @@ export default function CreateEventPage() {
             <p className="text-xs text-gray-400 mt-2">
               Sets the look and feel for voters and results.
             </p>
+          </div>
+
+          {/* Entry Settings */}
+          <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-4">
+            <h2 className="text-sm font-semibold text-gray-700">Entry Settings</h2>
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allowParticipantEntries}
+                onChange={(e) => setAllowParticipantEntries(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="block text-sm font-medium text-gray-900">
+                  Allow participants to add entries
+                </span>
+                <span className="block text-xs text-gray-500">
+                  Let attendees add and manage their own entry (up to one per device) from their phone before or during voting.
+                </span>
+              </div>
+            </label>
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={requireEntryPhoto}
+                onChange={(e) => setRequireEntryPhoto(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="block text-sm font-medium text-gray-900">
+                  Require photo for entries
+                </span>
+                <span className="block text-xs text-gray-500">
+                  Require a photo when participants submit an entry from their phone.
+                </span>
+              </div>
+            </label>
           </div>
 
           {/* Error */}

@@ -1,18 +1,17 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
 import { votingOptionsTable, votesTable } from '../storage.js';
-import { SubmitVotesRequest, VoteEntity, VotingOptionEntity } from '../types.js';
-import { ensureTables, handleError, getEventEntity, isErrorResponse, parseEventConfig } from '../utils.js';
+import { SubmitVotesRequest, VoteEntity } from '../types.js';
+import {
+  ensureTables,
+  handleError,
+  getEventEntity,
+  isErrorResponse,
+  parseEventConfig,
+  getDeviceFingerprint,
+  getSessionId,
+  buildParticipantId,
+} from '../utils.js';
 import { v4 as uuidv4 } from 'uuid';
-
-function getDeviceFingerprint(request: HttpRequest): string {
-  return request.headers.get('x-device-fingerprint') || 'unknown';
-}
-
-function getSessionId(request: HttpRequest): string | undefined {
-  const cookie = request.headers.get('cookie') || '';
-  const match = cookie.match(/evote_session=([^;]+)/);
-  return match?.[1];
-}
 
 // POST /api/events/{eventId}/vote - Submit or update votes
 async function submitVotes(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
@@ -53,9 +52,6 @@ async function submitVotes(request: HttpRequest, context: InvocationContext): Pr
     if (totalVotes > config.votesPerAttendee) {
       return { status: 400, jsonBody: { error: `You can allocate a maximum of ${config.votesPerAttendee} votes` } };
     }
-    if (totalVotes === 0) {
-      return { status: 400, jsonBody: { error: 'Must allocate at least one vote' } };
-    }
 
     // Validate all option IDs exist
     for (const optionId of Object.keys(body.allocations)) {
@@ -81,15 +77,21 @@ async function submitVotes(request: HttpRequest, context: InvocationContext): Pr
       sessionId = uuidv4();
     }
 
-    const voterId = `${deviceFingerprint}_${sessionId}`;
+    const voterId = buildParticipantId(deviceFingerprint, sessionId);
     const now = new Date().toISOString();
 
     // Check if voter already voted - delete previous votes
+    let hadExistingVotes = false;
     const existingVotes = votesTable.listEntities<VoteEntity>({
       queryOptions: { filter: `PartitionKey eq '${eventId}' and voterId eq '${voterId}'` },
     });
     for await (const existing of existingVotes) {
+      hadExistingVotes = true;
       await votesTable.deleteEntity(existing.partitionKey, existing.rowKey);
+    }
+
+    if (totalVotes === 0 && !hadExistingVotes) {
+      return { status: 400, jsonBody: { error: 'Must allocate at least one vote' } };
     }
 
     // Create new vote entries for each allocation

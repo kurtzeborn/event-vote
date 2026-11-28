@@ -17,6 +17,8 @@ export interface MeResponse {
 export interface EventConfig {
   votesPerAttendee: number;
   theme?: string;
+  allowParticipantEntries?: boolean;
+  requireEntryPhoto?: boolean;
 }
 
 export interface VoteEvent {
@@ -40,12 +42,15 @@ export interface VotingOption {
   description?: string;
   order: number;
   createdAt: string;
+  photoUrl?: string;
+  isOwner?: boolean;
 }
 
 export interface OptionResult {
   optionId: string;
   title: string;
   description?: string;
+  photoUrl?: string;
   totalVotes: number;
   uniqueVoters: number;
   rank: number;
@@ -88,6 +93,8 @@ export interface EventPublicResponse {
   config: {
     votesPerAttendee: number;
     theme?: string;
+    allowParticipantEntries?: boolean;
+    requireEntryPhoto?: boolean;
   };
 }
 
